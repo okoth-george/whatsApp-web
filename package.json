@@ -1,0 +1,11 @@
+{
+  "name": "chatapp",
+  "private": true,
+  "workspaces": ["server", "client"],
+  "scripts": {
+    "dev": "docker-compose -f docker-compose.dev.yml up --build",
+    "prod": "docker-compose -f docker-compose.prod.yml up --build",
+    "scale": "docker-compose -f docker-compose.scale.yml up --build --scale ws=3",
+    "down": "docker-compose -f docker-compose.dev.yml down -v"
+  }
+}

@@ -1,0 +1,78 @@
+# ═══════════════════════════════════════════════════════════════════
+#  STAGE 3: Multi-server — horizontal WS scaling
+#  ─────────────────────────────────────────────
+#  3 Node.js WebSocket servers behind Nginx.
+#  Redis adapter broadcasts messages across all nodes.
+#  Nginx uses ip_hash (sticky sessions) so a client always
+#  reconnects to the same node — required for Socket.IO polling fallback.
+#
+#  Key insight: ws1, ws2, ws3 all share the SAME Redis and Postgres.
+#  They are stateless except for their active socket connections.
+#  When ws1 receives a message, it publishes to Redis pub/sub.
+#  ws2 and ws3 are subscribed and deliver to their connected clients.
+#
+#  Start: docker-compose -f docker-compose.scale.yml up --build --scale ws=3
+#  App:   http://localhost
+# ═══════════════════════════════════════════════════════════════════
+
+
+
+services:
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: chatapp
+      POSTGRES_USER: chatuser
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chatpass}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chatuser -d chatapp"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --save 60 1
+    volumes:
+      - redis_data:/data
+
+  # ── WebSocket nodes (scale with --scale ws=N) ──────────────────
+  ws:
+    build: ./server
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      # SERVER_ID is set dynamically — each replica gets a unique hostname
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: chatapp
+      POSTGRES_USER: chatuser
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chatpass}
+      REDIS_HOST: redis
+      JWT_SECRET: ${JWT_SECRET:-dev_secret}
+      CLIENT_URL: ${CLIENT_URL:-http://localhost}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    # No ports exposed — Nginx reaches them via Docker DNS (service name "ws")
+    deploy:
+      replicas: 3
+      restart_policy:
+        condition: on-failure
+
+  nginx:
+    image: nginx:alpine
+    volumes:
+      - ./nginx/nginx.scale.conf:/etc/nginx/nginx.conf:ro
+      - ./client/dist:/usr/share/nginx/html:ro
+    ports:
+      - "80:80"
+    depends_on:
+      - ws
+
+volumes:
+  postgres_data:
+  redis_data:

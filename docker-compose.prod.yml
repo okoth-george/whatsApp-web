@@ -1,0 +1,68 @@
+# ═══════════════════════════════════════════════════════════════════
+#  STAGE 2: Production — single server + Nginx reverse proxy
+#  ──────────────────────────────────────────────────────────
+#  Nginx sits in front:
+#    /api/*        → Node server (HTTP)
+#    /socket.io/*  → Node server (WebSocket upgrade)
+#    /*            → Built React app (static files)
+#
+#  This is how you'd deploy to a single VPS (DigitalOcean, Hetzner etc.)
+#
+#  Start: docker-compose -f docker-compose.prod.yml up --build
+#  App:   http://localhost
+# ═══════════════════════════════════════════════════════════════════
+
+
+
+services:
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: chatapp
+      POSTGRES_USER: chatuser
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chatpass}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chatuser -d chatapp"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --save 60 1 --requirepass ${REDIS_PASSWORD:-redispass}
+    volumes:
+      - redis_data:/data
+
+  server:
+    build: ./server
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      SERVER_ID: node-1
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: chatapp
+      POSTGRES_USER: chatuser
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chatpass}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redispass}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      CLIENT_URL: ${CLIENT_URL:-http://localhost}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  nginx:
+    image: nginx:alpine
+    volumes:
+      - ./nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro
+      - ./client/dist:/usr/share/nginx/html:ro
+    ports:
+      - "80:80"
+    depends_on:
+      - server
+
+volumes:
+  postgres_data:
+  redis_data:

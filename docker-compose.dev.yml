@@ -1,0 +1,87 @@
+# ═══════════════════════════════════════════════════════════════════
+#  STAGE 1: Single-server development
+#  ─────────────────────────────────
+#  Everything on one machine. Simplest possible setup.
+#  Client hot-reloads via Vite dev server.
+#  WebSocket connects directly to the Node server.
+#
+#  Start: docker-compose -f docker-compose.dev.yml up --build
+#  App:   http://localhost:5173
+# ═══════════════════════════════════════════════════════════════════
+
+
+
+services:
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: chatapp
+      POSTGRES_USER: chatuser
+      POSTGRES_PASSWORD: chatpass
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chatuser -d chatapp"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --save 60 1
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+
+  server:
+    build: ./server
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      SERVER_ID: node-1
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: chatapp
+      POSTGRES_USER: chatuser
+      POSTGRES_PASSWORD: chatpass
+      REDIS_HOST: redis
+      JWT_SECRET: dev_secret_please_change
+      CLIENT_URL: "http://localhost:5173"
+    volumes:
+      - ./server/src:/app/src
+      - ./server:/app            # Mounts your local code into the container
+      - /app/node_modules        # Prevents local node_modules from overwriting container node_modules
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  client:
+    build:
+      context: ./client
+      dockerfile: Dockerfile.dev
+    volumes:
+      - ./client/src:/app/src
+      - ./client:/app            # Mounts your local code into the container
+      - /app/node_modules        # Prevents local node_modules from overwriting container node_modules
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_SERVER_URL: "http://localhost:3000"
+    depends_on:
+      server:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:

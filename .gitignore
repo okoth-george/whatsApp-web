@@ -1,0 +1,10 @@
+.env*
+!.env.example
+node_modules/
+dist/
+build/
+coverage/
+*.log
+.DS_Store
+postgres_data/
+redis_data/
